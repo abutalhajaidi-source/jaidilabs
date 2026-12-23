@@ -68,7 +68,7 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'name', 'slug', 'packageName', 'tagline', 'description',
-          'category', 'iconKey', 'previewImage', 'latestVersion', 'latestVersionCode',
+          'category', 'iconKey', 'iconUrl', 'previewImage', 'latestVersion', 'latestVersionCode',
           'minAndroid', 'apkSizeBytes', 'sha256', 'downloadUrl', 'apkFileName',
           'sourceType', 'downloadCount', 'status', 'featured', 'ownerId',
           'createdAt', 'updatedAt'
@@ -79,9 +79,10 @@ service cloud.firestore {
           data.packageName.matches('^[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*)+$') &&
         data.tagline is string && data.tagline.size() >= 4 && data.tagline.size() <= 120 &&
         data.description is string && data.description.size() >= 10 && data.description.size() <= 1500 &&
-        data.category in ['Media', 'Audio', 'Utility', 'Productivity', 'Tools'] &&
+        data.category in ['Media', 'Audio', 'Utility', 'Productivity', 'Tools', 'Games'] &&
         data.iconKey in ['gallery', 'music', 'shield', 'terminal', 'camera', 'layers', 'sparkles', 'zap'] &&
-        isValidOptionalUrl(data.previewImage, 400) &&
+        (!('iconUrl' in data) || isValidOptionalUrl(data.iconUrl, 500)) &&
+        isValidOptionalUrl(data.previewImage, 500) &&
         data.latestVersion is string && data.latestVersion.size() >= 1 && data.latestVersion.size() <= 30 &&
         data.latestVersionCode is int && data.latestVersionCode >= 1 && data.latestVersionCode <= 1000000 &&
         data.minAndroid is string && data.minAndroid.size() >= 1 && data.minAndroid.size() <= 30 &&
@@ -145,6 +146,29 @@ service cloud.firestore {
         data.appName is string && data.appName.size() <= 80 &&
         data.message is string && data.message.size() >= 10 && data.message.size() <= 1500 &&
         data.status in ['new', 'reviewed'] &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidAppSubmission(data) {
+      return data.keys().hasAll([
+          'name', 'packageName', 'version', 'minAndroid', 'category',
+          'description', 'iconUrl', 'downloadUrl', 'status', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'name', 'packageName', 'version', 'minAndroid', 'category',
+          'description', 'iconUrl', 'downloadUrl', 'status', 'createdAt'
+        ]) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 60 &&
+        data.packageName is string && data.packageName.size() <= 100 &&
+          (data.packageName == '' || data.packageName.matches('^[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*)+$')) &&
+        data.version is string && data.version.size() >= 1 && data.version.size() <= 30 &&
+        data.minAndroid is string && data.minAndroid.size() <= 30 &&
+        data.category in ['Media', 'Audio', 'Utility', 'Productivity', 'Tools', 'Games'] &&
+        data.description is string && data.description.size() >= 10 && data.description.size() <= 1500 &&
+        isValidOptionalUrl(data.iconUrl, 500) &&
+        data.downloadUrl is string && data.downloadUrl.size() >= 10 && data.downloadUrl.size() <= 500 &&
+          data.downloadUrl.matches('^https://.*') &&
+        data.status in ['pending', 'approved', 'rejected'] &&
         data.createdAt is timestamp;
     }
 
@@ -212,7 +236,7 @@ service cloud.firestore {
           incoming().updatedAt == request.time &&
           incoming().diff(existing()).affectedKeys().hasOnly([
             'name', 'slug', 'packageName', 'tagline', 'description',
-            'category', 'iconKey', 'previewImage', 'latestVersion', 'latestVersionCode',
+            'category', 'iconKey', 'iconUrl', 'previewImage', 'latestVersion', 'latestVersionCode',
             'minAndroid', 'apkSizeBytes', 'sha256', 'downloadUrl', 'apkFileName',
             'sourceType', 'downloadCount', 'status', 'featured', 'updatedAt'
           ])
@@ -288,6 +312,22 @@ service cloud.firestore {
         incoming().senderEmail == existing().senderEmail &&
         incoming().diff(existing()).affectedKeys().hasOnly(['status']);
       allow delete: if isValidId(feedbackId) && isAdmin();
+    }
+
+    // Public App Submissions Queue (Pending Review, Admin Read/Manage Only)
+    match /appSubmissions/{submissionId} {
+      allow get: if isValidId(submissionId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(submissionId) &&
+        isValidAppSubmission(incoming()) &&
+        incoming().status == 'pending' &&
+        incoming().createdAt == request.time;
+      allow update: if isValidId(submissionId) &&
+        isValidAppSubmission(incoming()) &&
+        isAdmin() &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+      allow delete: if isValidId(submissionId) && isAdmin();
     }
 
     // Developer & Studio Public Profile

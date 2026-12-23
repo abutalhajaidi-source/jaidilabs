@@ -6,102 +6,135 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
   increment,
   limit,
   onSnapshot,
   orderBy,
   query,
   serverTimestamp,
+  setDoc,
   updateDoc,
   where,
 } from 'firebase/firestore';
-import {
-  ArrowRight,
-  Check,
-  Download,
-  Edit3,
-  ExternalLink,
-  Inbox,
-  Loader2,
-  LogOut,
-  Mail,
-  MapPin,
-  Search,
-  ShieldCheck,
-  Trash2,
-  Upload,
-} from 'lucide-react';
-import { AnalyticsPanel } from './components/AnalyticsPanel';
+import { ArrowLeft, Menu, Moon, Search, Sun } from 'lucide-react';
 import { AppDetailDrawer } from './components/AppDetailDrawer';
 import { AppIconTile } from './components/AppIconTile';
+import { DeveloperConsole } from './components/DeveloperConsole';
 import { DeveloperModal } from './components/DeveloperModal';
-import { FeedbackModal } from './components/FeedbackModal';
+import { InfoModal } from './components/InfoModal';
 import { JaidiLogo } from './components/JaidiLogo';
+import { NavDrawer, type InfoModalPage } from './components/NavDrawer';
+import { SearchOverlay } from './components/SearchOverlay';
+import { SubmitAppModal } from './components/SubmitAppModal';
 import { UploadApkModal, type UploadModalMode } from './components/UploadApkModal';
-import {
-  DEFAULT_DEVELOPER_PROFILE,
-  DEVELOPER_AVATAR_IMG,
-  HERO_BANNER_IMG,
-  SHOWCASE_APPS,
-  seedInitialCatalog,
-} from './data/seedCatalog';
+import { DEFAULT_DEVELOPER_PROFILE } from './data/seedCatalog';
 import { auth, db, googleProvider, handleFirestoreError, OperationType } from './firebase';
 import {
   BOOTSTRAPPED_ADMIN_EMAILS,
-  formatBytes,
-  formatNumber,
-  formatSafeDate,
+  CONSTRAINTS,
+  deriveTagline,
+  slugify,
   todayDayKey,
-  type AppCategory,
   type AppEntry,
   type AppRelease,
+  type AppSubmission,
   type DeveloperProfile,
-  type DownloadEvent,
-  type FeedbackMessage,
 } from './types';
 
-const FILTER_CATEGORIES: ('All' | AppCategory)[] = [
-  'All',
-  'Media',
-  'Audio',
-  'Utility',
-  'Productivity',
-  'Tools',
-];
+function isSecretAdminRoute(): boolean {
+  if (typeof window === 'undefined') return false;
+  const params = new URLSearchParams(window.location.search);
+  return params.get('admin') === 'true' || window.location.hash === '#admin';
+}
+
+function getInitialTheme(): 'dark' | 'light' {
+  if (typeof window === 'undefined') return 'dark';
+  try {
+    return localStorage.getItem('jaidi-theme') === 'light' ? 'light' : 'dark';
+  } catch {
+    return 'dark';
+  }
+}
 
 export default function App() {
+  const [theme, setTheme] = useState<'dark' | 'light'>(getInitialTheme);
+  const [isAdminRoute, setIsAdminRoute] = useState<boolean>(() => isSecretAdminRoute());
+  const [storeView, setStoreView] = useState<'home' | 'programs'>('home');
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [infoPage, setInfoPage] = useState<InfoModalPage | null>(null);
+
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
+  const [authError, setAuthError] = useState('');
 
   const [apps, setApps] = useState<AppEntry[]>([]);
   const [loadingApps, setLoadingApps] = useState(true);
-  const [events, setEvents] = useState<DownloadEvent[]>([]);
+  const [submissions, setSubmissions] = useState<AppSubmission[]>([]);
   const [profile, setProfile] = useState<Omit<DeveloperProfile, 'updatedAt'>>(
     DEFAULT_DEVELOPER_PROFILE
   );
-  const [feedbackList, setFeedbackList] = useState<FeedbackMessage[]>([]);
 
-  const [searchQuery, setSearchQuery] = useState('');
-  const [activeCategory, setActiveCategory] = useState<'All' | AppCategory>('All');
   const [selectedAppId, setSelectedAppId] = useState<string | null>(null);
-
+  const [submitModalOpen, setSubmitModalOpen] = useState(false);
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
   const [uploadModalMode, setUploadModalMode] = useState<UploadModalMode>('new-app');
   const [uploadTargetApp, setUploadTargetApp] = useState<AppEntry | null>(null);
-  const [feedbackOpen, setFeedbackOpen] = useState(false);
-  const [devEditOpen, setDevEditOpen] = useState(false);
-
-  const [seeding, setSeeding] = useState(false);
+  const [siteSettingsOpen, setSiteSettingsOpen] = useState(false);
   const [toast, setToast] = useState('');
+
+  // Apply dual theme class on <html> and persist preference
+  useEffect(() => {
+    const root = document.documentElement;
+    if (theme === 'dark') {
+      root.classList.add('dark');
+    } else {
+      root.classList.remove('dark');
+    }
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      meta.setAttribute('content', theme === 'dark' ? '#060B14' : '#FFFFFF');
+    }
+    try {
+      localStorage.setItem('jaidi-theme', theme);
+    } catch {
+      // Ignore storage failures
+    }
+  }, [theme]);
+
+  const toggleTheme = () => {
+    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  };
+
+  const navigatePublic = () => {
+    if (typeof window !== 'undefined') {
+      window.history.pushState({}, '', '/');
+    }
+    setIsAdminRoute(false);
+    setStoreView('home');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  useEffect(() => {
+    const syncRoute = () => setIsAdminRoute(isSecretAdminRoute());
+    window.addEventListener('popstate', syncRoute);
+    window.addEventListener('hashchange', syncRoute);
+    return () => {
+      window.removeEventListener('popstate', syncRoute);
+      window.removeEventListener('hashchange', syncRoute);
+    };
+  }, []);
 
   const showToast = (msg: string) => {
     setToast(msg);
     setTimeout(() => setToast((curr) => (curr === msg ? '' : curr)), 3200);
   };
 
-  // Auth listener + admin verification against trusted Firestore collection
+  // Auth listener + trusted admin verification
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (currentUser) => {
       setUser(currentUser);
@@ -131,7 +164,7 @@ export default function App() {
     return unsub;
   }, []);
 
-  // Real-time apps subscription (scoped securely based on admin status)
+  // Real-time apps catalog subscription
   useEffect(() => {
     if (!authReady) return;
     setLoadingApps(true);
@@ -153,7 +186,9 @@ export default function App() {
         }));
         items.sort((a, b) => {
           if (a.featured !== b.featured) return a.featured ? -1 : 1;
-          return b.downloadCount - a.downloadCount;
+          const ta = a.createdAt?.toMillis?.() ?? Date.now();
+          const tb = b.createdAt?.toMillis?.() ?? Date.now();
+          return tb - ta;
         });
         setApps(items);
         setLoadingApps(false);
@@ -167,31 +202,7 @@ export default function App() {
     return unsub;
   }, [authReady, isAdmin]);
 
-  // Real-time download events for live 7-day chart
-  useEffect(() => {
-    if (!authReady) return;
-    const eventsPath = 'downloadEvents';
-    const q = query(collection(db, eventsPath), orderBy('createdAt', 'desc'), limit(150));
-
-    const unsub = onSnapshot(
-      q,
-      (snapshot) => {
-        setEvents(
-          snapshot.docs.map((d) => ({
-            id: d.id,
-            ...(d.data() as Omit<DownloadEvent, 'id'>),
-          }))
-        );
-      },
-      (error) => {
-        handleFirestoreError(error, OperationType.LIST, eventsPath);
-      }
-    );
-
-    return unsub;
-  }, [authReady]);
-
-  // Public developer profile
+  // Public site settings
   useEffect(() => {
     if (!authReady) return;
     const ref = doc(db, 'developerProfile', 'main');
@@ -201,14 +212,14 @@ export default function App() {
         if (snap.exists()) {
           const data = snap.data() as DeveloperProfile;
           setProfile({
-            studioName: data.studioName,
-            founderName: data.founderName,
-            tagline: data.tagline,
-            bio: data.bio,
-            contactEmail: data.contactEmail,
-            githubUrl: data.githubUrl,
-            websiteUrl: data.websiteUrl,
-            location: data.location,
+            studioName: data.studioName || DEFAULT_DEVELOPER_PROFILE.studioName,
+            founderName: data.founderName || DEFAULT_DEVELOPER_PROFILE.founderName,
+            tagline: data.tagline || DEFAULT_DEVELOPER_PROFILE.tagline,
+            bio: data.bio || DEFAULT_DEVELOPER_PROFILE.bio,
+            contactEmail: data.contactEmail || DEFAULT_DEVELOPER_PROFILE.contactEmail,
+            githubUrl: data.githubUrl || '',
+            websiteUrl: data.websiteUrl || '',
+            location: data.location || '',
           });
         }
       },
@@ -219,81 +230,58 @@ export default function App() {
     return unsub;
   }, [authReady]);
 
-  // Admin-only feedback inbox subscription
+  // Admin-only pending review queue
   useEffect(() => {
     if (!authReady || !isAdmin || !user) {
-      setFeedbackList([]);
+      setSubmissions([]);
       return;
     }
-    const q = query(collection(db, 'feedback'), orderBy('createdAt', 'desc'), limit(30));
+    const q = query(collection(db, 'appSubmissions'), orderBy('createdAt', 'desc'), limit(50));
     const unsub = onSnapshot(
       q,
       (snap) => {
-        setFeedbackList(
+        setSubmissions(
           snap.docs.map((d) => ({
             id: d.id,
-            ...(d.data() as Omit<FeedbackMessage, 'id'>),
+            ...(d.data() as Omit<AppSubmission, 'id'>),
           }))
         );
       },
       (error) => {
-        handleFirestoreError(error, OperationType.LIST, 'feedback');
+        handleFirestoreError(error, OperationType.LIST, 'appSubmissions');
       }
     );
     return unsub;
   }, [authReady, isAdmin, user]);
 
-  const displayApps = useMemo<(AppEntry & { isShowcase?: boolean })[]>(
-    () => (apps.length > 0 ? apps : SHOWCASE_APPS),
+  const publicApps = useMemo(
+    () => apps.filter((app) => app.status === 'published' || app.status === 'beta'),
     [apps]
   );
 
-  const usingShowcase = apps.length === 0 && !loadingApps;
-
   const selectedApp = useMemo(
-    () => displayApps.find((a) => a.id === selectedAppId) || null,
-    [displayApps, selectedAppId]
+    () => apps.find((a) => a.id === selectedAppId) || null,
+    [apps, selectedAppId]
   );
-
-  const filteredApps = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return displayApps.filter((app) => {
-      const catMatch = activeCategory === 'All' || app.category === activeCategory;
-      if (!catMatch) return false;
-      if (!q) return true;
-      return (
-        app.name.toLowerCase().includes(q) ||
-        app.tagline.toLowerCase().includes(q) ||
-        app.packageName.toLowerCase().includes(q)
-      );
-    });
-  }, [displayApps, activeCategory, searchQuery]);
-
-  const stats = useMemo(() => {
-    const totalDownloads = displayApps.reduce((sum, item) => sum + (item.downloadCount || 0), 0);
-    const verifiedApks = displayApps.filter((item) => Boolean(item.sha256)).length;
-    const latestApp = [...displayApps].sort((a, b) => {
-      const ta = a.updatedAt?.toMillis?.() || 0;
-      const tb = b.updatedAt?.toMillis?.() || 0;
-      return tb - ta;
-    })[0];
-    return {
-      totalDownloads,
-      activeApps: displayApps.length,
-      verifiedApks,
-      latestLabel: latestApp
-        ? `${latestApp.name.replace(/^JAIDI\s+/i, '')} v${latestApp.latestVersion}`
-        : '—',
-    };
-  }, [displayApps]);
 
   const handleSignIn = async () => {
     setSigningIn(true);
+    setAuthError('');
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
-      if (err instanceof Error && !err.message.includes('popup-closed-by-user')) {
-        showToast('Sign-in was cancelled or blocked.');
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes('unauthorized-domain')) {
+        const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+        setAuthError(
+          `Domain "${host}" is not authorized yet in Firebase Authentication. Add it under Firebase Console → Authentication → Settings → Authorized domains.`
+        );
+      } else if (msg.includes('popup-blocked')) {
+        setAuthError('Sign-in popup was blocked by your browser. Allow popups and try again.');
+      } else if (!msg.includes('popup-closed-by-user')) {
+        setAuthError(
+          'Google sign-in could not complete. If you use Brave Shields, turn Shields off for this site and retry.'
+        );
       }
     } finally {
       setSigningIn(false);
@@ -311,14 +299,14 @@ export default function App() {
     const versionLabel = release?.version || app.latestVersion;
 
     if (!targetUrl) {
-      showToast('No APK binary has been attached yet.');
+      showToast('APK download link is not available yet.');
       return;
     }
 
-    // Trigger browser file download immediately
     const link = document.createElement('a');
     link.href = targetUrl;
     link.download = fileName;
+    link.target = targetUrl.startsWith('https://') ? '_blank' : '_self';
     link.rel = 'noopener noreferrer';
     document.body.appendChild(link);
     link.click();
@@ -326,7 +314,6 @@ export default function App() {
 
     showToast(`Downloading ${app.name} v${versionLabel}`);
 
-    // Atomically record real-time download stats in Firestore
     try {
       await updateDoc(doc(db, 'apps', app.id), {
         downloadCount: increment(1),
@@ -348,32 +335,117 @@ export default function App() {
     }
   };
 
-  const handleSeedCatalog = async () => {
+  const handleDeleteApp = async (app: AppEntry) => {
+    try {
+      const releasesSnap = await getDocs(query(collection(db, 'apps', app.id, 'releases'), limit(50)));
+      for (const relDoc of releasesSnap.docs) {
+        await deleteDoc(relDoc.ref);
+      }
+      await deleteDoc(doc(db, 'apps', app.id));
+      if (selectedAppId === app.id) setSelectedAppId(null);
+      showToast(`Deleted ${app.name}`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `apps/${app.id}`);
+    }
+  };
+
+  const handleApproveSubmission = async (sub: AppSubmission) => {
     if (!user || !isAdmin) return;
-    setSeeding(true);
+    const baseSlug = slugify(sub.name);
+    const appId = `${baseSlug}-${Date.now().toString(36).slice(-4)}`;
+    const releaseId = `v${slugify(sub.version)}-1`;
+    const safePackage =
+      sub.packageName && CONSTRAINTS.PACKAGE_PATTERN.test(sub.packageName)
+        ? sub.packageName
+        : `com.jaidilabs.${baseSlug.replace(/-/g, '').slice(0, 24) || 'app'}`;
+    const safeFileName = `${baseSlug}-v${sub.version}.apk`.slice(0, 180);
+    const safeTagline = deriveTagline(sub.description, sub.name);
+    const safeMinAndroid = (sub.minAndroid || 'Android 9.0+').slice(0, CONSTRAINTS.MIN_ANDROID_MAX);
+
     try {
-      await seedInitialCatalog(user.uid);
-      showToast('Official JAIDI LABS catalog added');
-    } finally {
-      setSeeding(false);
+      await setDoc(doc(db, 'apps', appId), {
+        name: sub.name.slice(0, CONSTRAINTS.NAME_MAX),
+        slug: baseSlug,
+        packageName: safePackage.slice(0, CONSTRAINTS.PACKAGE_MAX),
+        tagline: safeTagline.slice(0, CONSTRAINTS.TAGLINE_MAX),
+        description: sub.description.slice(0, CONSTRAINTS.DESC_MAX),
+        category: sub.category,
+        iconKey: 'layers',
+        iconUrl: (sub.iconUrl || '').slice(0, CONSTRAINTS.URL_MAX),
+        previewImage: '',
+        latestVersion: sub.version.slice(0, CONSTRAINTS.VERSION_MAX),
+        latestVersionCode: 1,
+        minAndroid: safeMinAndroid,
+        apkSizeBytes: 0,
+        sha256: '',
+        downloadUrl: sub.downloadUrl.slice(0, CONSTRAINTS.URL_MAX),
+        apkFileName: safeFileName,
+        sourceType: 'external',
+        downloadCount: 0,
+        status: 'published',
+        featured: false,
+        ownerId: user.uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      await setDoc(doc(db, 'apps', appId, 'releases', releaseId), {
+        appId,
+        version: sub.version.slice(0, CONSTRAINTS.VERSION_MAX),
+        versionCode: 1,
+        channel: 'stable',
+        releaseDate: todayDayKey(),
+        notes: `Approved and published on ${profile.studioName}.`,
+        highlights: [],
+        apkSizeBytes: 0,
+        sha256: '',
+        downloadUrl: sub.downloadUrl.slice(0, CONSTRAINTS.URL_MAX),
+        apkFileName: safeFileName,
+        minAndroid: safeMinAndroid,
+        downloadCount: 0,
+        ownerId: user.uid,
+        createdAt: serverTimestamp(),
+      });
+
+      await updateDoc(doc(db, 'appSubmissions', sub.id), {
+        status: 'approved',
+      });
+
+      showToast(`Approved and published ${sub.name}`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `apps/${appId}`);
     }
   };
 
-  const handleToggleFeedbackStatus = async (item: FeedbackMessage) => {
-    const nextStatus = item.status === 'new' ? 'reviewed' : 'new';
+  const handleRejectSubmission = async (sub: AppSubmission) => {
     try {
-      await updateDoc(doc(db, 'feedback', item.id), { status: nextStatus });
+      await deleteDoc(doc(db, 'appSubmissions', sub.id));
+      showToast(`Rejected ${sub.name}`);
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `feedback/${item.id}`);
+      handleFirestoreError(err, OperationType.DELETE, `appSubmissions/${sub.id}`);
     }
   };
 
-  const handleDeleteFeedback = async (id: string) => {
+  const handleSaveSiteSettings = async (settings: {
+    studioName: string;
+    tagline: string;
+    contactEmail: string;
+  }) => {
     try {
-      await deleteDoc(doc(db, 'feedback', id));
-      showToast('Feedback removed');
+      await setDoc(doc(db, 'developerProfile', 'main'), {
+        studioName: settings.studioName.slice(0, CONSTRAINTS.STUDIO_NAME_MAX),
+        founderName: (profile.founderName || settings.studioName).slice(0, 80),
+        tagline: settings.tagline.slice(0, CONSTRAINTS.SITE_TAGLINE_MAX),
+        bio: (profile.bio || 'Official Android app storefront.').slice(0, 1000),
+        contactEmail: settings.contactEmail.slice(0, CONSTRAINTS.EMAIL_MAX),
+        location: (profile.location || '').slice(0, 80),
+        githubUrl: (profile.githubUrl || '').slice(0, 240),
+        websiteUrl: (profile.websiteUrl || '').slice(0, 240),
+        updatedAt: serverTimestamp(),
+      });
+      showToast('Site settings saved');
     } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `feedback/${id}`);
+      handleFirestoreError(err, OperationType.WRITE, 'developerProfile/main');
     }
   };
 
@@ -396,667 +468,255 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-[#060B14] text-slate-100 flex flex-col">
-      {/* Top Bar Contract: exactly 3 single-line zones */}
-      <header className="sticky top-0 z-40 bg-[#060B14]/90 backdrop-blur-md border-b border-slate-800/80">
-        <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between gap-8">
-          <a
-            href="#top"
-            className="font-display text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0"
-          >
-            JAIDI LABS
-          </a>
-
-          <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-400">
-            <a
-              href="#apps"
-              className="hover:text-white transition-colors whitespace-nowrap shrink-0"
-            >
-              Apps
-            </a>
-            <a
-              href="#releases"
-              className="hover:text-white transition-colors whitespace-nowrap shrink-0"
-            >
-              Releases
-            </a>
-            <a
-              href="#analytics"
-              className="hover:text-white transition-colors whitespace-nowrap shrink-0"
-            >
-              Analytics
-            </a>
-            <a
-              href="#developer"
-              className="hover:text-white transition-colors whitespace-nowrap shrink-0"
-            >
-              Developer
-            </a>
-          </nav>
-
-          <div className="shrink-0">
-            {isAdmin && user ? (
-              <button
-                type="button"
-                onClick={openNewAppModal}
-                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg bg-cyan-400 text-slate-950 hover:bg-cyan-300 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <Upload className="w-3.5 h-3.5" />
-                Upload APK
-              </button>
-            ) : user ? (
-              <button
-                type="button"
-                onClick={() => void handleSignOut()}
-                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium rounded-lg border border-slate-700 text-slate-200 hover:bg-slate-800/60 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                Sign out
-              </button>
-            ) : (
-              <button
-                type="button"
-                disabled={signingIn}
-                onClick={() => void handleSignIn()}
-                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg bg-cyan-400 text-slate-950 hover:bg-cyan-300 disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-              >
-                {signingIn && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                Developer login
-              </button>
-            )}
-          </div>
-        </div>
-      </header>
-
-      <main id="top" className="flex-1 max-w-6xl w-full mx-auto px-6">
-        {/* Hero Split */}
-        <section className="py-12 md:py-16 grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
-          <div className="lg:col-span-6 flex flex-col justify-center space-y-6">
-            <JaidiLogo framed size="xl" />
-
-            <div className="space-y-3">
-              <h1 className="font-display text-4xl sm:text-5xl font-bold tracking-tight text-white leading-[1.08] [text-wrap:balance]">
-                {profile.studioName}
-              </h1>
-              <p className="text-lg text-slate-300 max-w-xl leading-relaxed">
-                {profile.tagline}
-              </p>
-              <p className="text-xs text-slate-400">
-                Developed and designed by <span className="text-cyan-300 font-medium">{profile.founderName}</span>
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-3 pt-1">
-              <a
-                href="#apps"
-                className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold rounded-lg bg-cyan-400 text-slate-950 hover:bg-cyan-300 transition-colors whitespace-nowrap shrink-0"
-              >
-                Browse apps
-                <ArrowRight className="w-4 h-4" />
-              </a>
-              <button
-                type="button"
-                onClick={() => setFeedbackOpen(true)}
-                className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium rounded-lg border border-slate-700/80 text-slate-200 hover:bg-slate-800/50 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-              >
-                Contact studio
-              </button>
-            </div>
-          </div>
-
-          <div className="lg:col-span-6 min-h-[260px] lg:min-h-0">
-            <div className="relative w-full h-full rounded-2xl overflow-hidden border border-slate-800/80 bg-[#0A1220]">
-              <img
-                src={HERO_BANNER_IMG}
-                alt="JAIDI LABS Android hardware studio showcase"
-                referrerPolicy="no-referrer"
-                className="w-full h-full object-cover"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-[#060B14]/70 via-transparent to-transparent" />
-            </div>
-          </div>
-        </section>
-
-        {/* Full-Width 4-Column Live KPI Row */}
-        <section
-          aria-label="Live distribution metrics"
-          className="grid grid-cols-2 lg:grid-cols-4 border-y border-slate-800/80 py-7 gap-y-6 gap-x-8"
-        >
-          <div className="space-y-1">
-            <p className="text-xs text-slate-400">Total downloads</p>
-            <p className="font-mono-tabular text-2xl font-semibold text-white">
-              {formatNumber(stats.totalDownloads)}
-            </p>
-          </div>
-          <div className="space-y-1">
-            <p className="text-xs text-slate-400">Active apps</p>
-            <p className="font-mono-tabular text-2xl font-semibold text-white">
-              {formatNumber(stats.activeApps)}
-            </p>
-          </div>
-          <div className="space-y-1">
-            <p className="text-xs text-slate-400">Verified APKs</p>
-            <p className="font-mono-tabular text-2xl font-semibold text-white">
-              {formatNumber(stats.verifiedApks)}
-            </p>
-          </div>
-          <div className="space-y-1 min-w-0">
-            <p className="text-xs text-slate-400">Latest release</p>
-            <p className="font-mono-tabular text-xl font-semibold text-cyan-300 truncate">
-              {stats.latestLabel}
-            </p>
-          </div>
-        </section>
-
-        {/* Apps Catalog Section */}
-        <section id="apps" className="py-16 space-y-8 scroll-mt-16">
-          <div className="flex flex-col md:flex-row md:items-end justify-between gap-5">
-            <div className="space-y-1">
-              <h2 className="font-display text-2xl sm:text-3xl font-bold text-white tracking-tight">
-                Our apps
-              </h2>
-              <p className="text-sm text-slate-400">
-                Official Android builds published directly by JAIDI LABS.
-              </p>
-            </div>
-
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-              <div className="relative">
-                <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="search"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search apps or package..."
-                  className="w-full sm:w-56 pl-9 pr-3 py-2 text-sm bg-[#0A1220] border border-slate-800 rounded-lg text-white placeholder:text-slate-500 focus:outline-none focus:border-cyan-500"
-                />
-              </div>
-
-              {isAdmin && (
+    <div className="min-h-screen bg-white text-slate-900 dark:bg-[#060B14] dark:text-slate-100 flex flex-col transition-colors duration-200">
+      {isAdminRoute ? (
+        <DeveloperConsole
+          user={user}
+          authReady={authReady}
+          isAdmin={isAdmin}
+          signingIn={signingIn}
+          authError={authError}
+          apps={apps}
+          submissions={submissions}
+          profile={profile}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          onSignIn={handleSignIn}
+          onSignOut={handleSignOut}
+          onNavigatePublic={navigatePublic}
+          onOpenNewApp={openNewAppModal}
+          onOpenEditApp={openEditAppModal}
+          onDeleteApp={handleDeleteApp}
+          onApproveSubmission={handleApproveSubmission}
+          onRejectSubmission={handleRejectSubmission}
+          onSaveSiteSettings={handleSaveSiteSettings}
+        />
+      ) : (
+        <>
+          {/* Clean 3-Column Header: Hamburger (left) | JL Monogram ONLY (dead center) | Theme Toggle + Search (right) */}
+          <header className="sticky top-0 z-40 bg-white/90 dark:bg-[#060B14]/90 backdrop-blur-md border-b border-slate-200 dark:border-slate-800/80 transition-colors duration-200">
+            <div className="max-w-4xl mx-auto px-4 sm:px-6 h-16 grid grid-cols-3 items-center">
+              {/* Left: Hamburger Menu Button */}
+              <div className="flex items-center justify-start">
                 <button
                   type="button"
-                  onClick={openNewAppModal}
-                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg border border-cyan-500/40 text-cyan-300 hover:bg-cyan-950/40 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  onClick={() => setDrawerOpen(true)}
+                  aria-label="Open navigation menu"
+                  className="inline-flex items-center justify-center w-10 h-10 rounded-xl text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800/70 transition-colors cursor-pointer"
                 >
-                  <Upload className="w-3.5 h-3.5" />
-                  Add app
+                  <Menu className="w-5 h-5" />
                 </button>
-              )}
-            </div>
-          </div>
-
-          {/* Interactive Category Filter Bar */}
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-            {FILTER_CATEGORIES.map((cat) => (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => setActiveCategory(cat)}
-                className={`px-3.5 py-1.5 text-xs font-medium rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                  activeCategory === cat
-                    ? 'bg-cyan-400/15 text-cyan-300 border border-cyan-400/30'
-                    : 'text-slate-400 hover:text-white border border-transparent hover:bg-slate-800/50'
-                }`}
-              >
-                {cat}
-              </button>
-            ))}
-          </div>
-
-          {isAdmin && usingShowcase && (
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 px-5 py-4 rounded-xl bg-[#0A1220] border border-cyan-500/25">
-              <div className="space-y-0.5">
-                <p className="text-sm font-medium text-white">Preview catalog active</p>
-                <p className="text-xs text-slate-400">
-                  Sync JAIDI GALLERY and JAIDI MUSIC to your database to attach real .apk files and track live downloads.
-                </p>
               </div>
-              <button
-                type="button"
-                disabled={seeding}
-                onClick={() => void handleSeedCatalog()}
-                className="inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg bg-cyan-400 text-slate-950 hover:bg-cyan-300 disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-              >
-                {seeding && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                Sync to cloud
-              </button>
-            </div>
-          )}
 
-          {loadingApps ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              {[1, 2].map((idx) => (
-                <div
-                  key={idx}
-                  className="h-80 rounded-2xl bg-[#0A1220] border border-slate-800/80 animate-pulse"
-                />
-              ))}
-            </div>
-          ) : filteredApps.length === 0 ? (
-            <div className="rounded-2xl bg-[#0A1220] border border-dashed border-slate-800 px-6 py-14 text-center space-y-3">
-              <p className="font-display text-lg font-semibold text-white">No matching apps found</p>
-              <p className="text-sm text-slate-400 max-w-md mx-auto">
-                Try clearing your search term or switching the category filter.
-              </p>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch">
-              {filteredApps.map((app) => (
-                <article
-                  key={app.id}
-                  className="group bg-[#0A1220] border border-slate-800/80 hover:border-cyan-500/40 rounded-2xl overflow-hidden flex flex-col transition-colors duration-200"
+              {/* Center: ONLY the transparent JL monogram icon */}
+              <div className="flex items-center justify-center">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStoreView('home');
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  aria-label="Jaidi Labs Home"
+                  className="inline-flex items-center justify-center p-1.5 rounded-lg hover:opacity-80 transition-opacity cursor-pointer"
                 >
-                  {app.previewImage && (
-                    <button
-                      type="button"
-                      onClick={() => setSelectedAppId(app.id)}
-                      className="relative aspect-[16/10] w-full overflow-hidden bg-[#060B14] border-b border-slate-800/70 text-left cursor-pointer"
-                    >
-                      <img
-                        src={app.previewImage}
-                        alt={`${app.name} Android interface preview`}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
-                      />
-                      <div className="absolute inset-0 bg-gradient-to-t from-[#0A1220]/70 via-transparent to-transparent" />
-                    </button>
-                  )}
-
-                  <div className="p-6 flex flex-col justify-between flex-1 gap-6">
-                    <div className="space-y-4">
-                      <div className="flex items-start gap-4">
-                        <AppIconTile iconKey={app.iconKey} size="md" />
-                        <div className="min-w-0 flex-1 space-y-1">
-                          <h3 className="font-display text-lg font-bold text-white truncate">
-                            {app.name}
-                          </h3>
-                          <p className="text-sm text-slate-400 line-clamp-2">{app.tagline}</p>
-                        </div>
-                      </div>
-
-                      {/* Zero-pill inline metadata */}
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-400 font-mono-tabular">
-                        <span className="text-slate-200">v{app.latestVersion}</span>
-                        <span aria-hidden="true">·</span>
-                        <span>{app.category}</span>
-                        <span aria-hidden="true">·</span>
-                        <span>{app.minAndroid}</span>
-                        {app.apkSizeBytes > 0 && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span>{formatBytes(app.apkSizeBytes)}</span>
-                          </>
-                        )}
-                        {app.downloadCount > 0 && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span>{formatNumber(app.downloadCount)} downloads</span>
-                          </>
-                        )}
-                        {app.status !== 'published' && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span className="text-amber-400 capitalize">{app.status}</span>
-                          </>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-between gap-3 pt-4 border-t border-slate-800/60">
-                      <button
-                        type="button"
-                        onClick={() => setSelectedAppId(app.id)}
-                        className="px-4 py-2 text-xs font-medium rounded-lg bg-slate-800/80 text-white hover:bg-slate-700/80 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                      >
-                        Explore
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() =>
-                          app.downloadUrl ? void handleDownload(app) : setSelectedAppId(app.id)
-                        }
-                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-cyan-400 hover:text-cyan-300 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                      >
-                        {app.downloadUrl ? (
-                          <>
-                            <Download className="w-3.5 h-3.5" />
-                            Download APK
-                          </>
-                        ) : (
-                          <>
-                            Release notes
-                            <ArrowRight className="w-3.5 h-3.5" />
-                          </>
-                        )}
-                      </button>
-                    </div>
-                  </div>
-                </article>
-              ))}
-            </div>
-          )}
-
-          {/* Studio Craft Principles Strip */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 pt-8 border-t border-slate-800/70">
-            <div className="space-y-1.5">
-              <h3 className="font-display text-sm font-semibold text-white">Direct signed builds</h3>
-              <p className="text-sm text-slate-400 leading-relaxed">
-                Every APK is packaged and published straight from JAIDI LABS without third-party re-hosts.
-              </p>
-            </div>
-            <div className="space-y-1.5">
-              <h3 className="font-display text-sm font-semibold text-white">SHA-256 verification</h3>
-              <p className="text-sm text-slate-400 leading-relaxed">
-                Uploaded packages automatically receive a cryptographic digest so users can confirm file integrity.
-              </p>
-            </div>
-            <div className="space-y-1.5">
-              <h3 className="font-display text-sm font-semibold text-white">Zero trackers or ads</h3>
-              <p className="text-sm text-slate-400 leading-relaxed">
-                Designed to stay lightweight, offline-friendly, and fast on both flagship and everyday Android phones.
-              </p>
-            </div>
-          </div>
-        </section>
-
-        {/* Releases Index Table */}
-        <section id="releases" className="py-12 border-t border-slate-800/80 space-y-6 scroll-mt-16">
-          <div className="space-y-1">
-            <h2 className="font-display text-2xl font-bold text-white tracking-tight">
-              Release index
-            </h2>
-            <p className="text-sm text-slate-400">
-              Latest published builds, minimum Android compatibility, and checksum verification status.
-            </p>
-          </div>
-
-          <div className="overflow-x-auto border border-slate-800/80 rounded-xl bg-[#0A1220]">
-            <table className="w-full text-left border-collapse min-w-[680px]">
-              <thead>
-                <tr className="border-b border-slate-800/80 text-xs font-medium text-slate-400">
-                  <th className="py-3 px-5">Application</th>
-                  <th className="py-3 px-4">Version</th>
-                  <th className="py-3 px-4">Requirement</th>
-                  <th className="py-3 px-4">Integrity</th>
-                  <th className="py-3 px-4 text-right">Downloads</th>
-                  <th className="py-3 px-5 text-right">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800/60 text-sm">
-                {displayApps.map((app) => (
-                    <tr
-                      key={app.id}
-                      className="hover:bg-slate-800/30 transition-colors"
-                    >
-                      <td className="py-3.5 px-5">
-                        <button
-                          type="button"
-                          onClick={() => setSelectedAppId(app.id)}
-                          className="text-left group cursor-pointer"
-                        >
-                          <div className="font-medium text-white group-hover:text-cyan-300 transition-colors">
-                            {app.name}
-                          </div>
-                          <div className="text-xs font-mono text-slate-500">{app.packageName}</div>
-                        </button>
-                      </td>
-                      <td className="py-3.5 px-4 font-mono-tabular text-slate-200">
-                        v{app.latestVersion}
-                      </td>
-                      <td className="py-3.5 px-4 text-slate-400">{app.minAndroid}</td>
-                      <td className="py-3.5 px-4 text-xs">
-                        {app.sha256 ? (
-                          <span className="inline-flex items-center gap-1.5 text-emerald-400">
-                            <ShieldCheck className="w-3.5 h-3.5" />
-                            SHA-256 verified
-                          </span>
-                        ) : (
-                          <span className="text-slate-500">Pending APK</span>
-                        )}
-                      </td>
-                      <td className="py-3.5 px-4 text-right font-mono-tabular text-slate-200">
-                        {formatNumber(app.downloadCount)}
-                      </td>
-                      <td className="py-3.5 px-5 text-right">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            app.downloadUrl ? void handleDownload(app) : setSelectedAppId(app.id)
-                          }
-                          className="text-xs font-medium text-cyan-400 hover:text-cyan-300 transition-colors cursor-pointer whitespace-nowrap"
-                        >
-                          {app.downloadUrl ? 'Download' : 'View notes'}
-                        </button>
-                      </td>
-                    </tr>
-                  ))
-                }
-              </tbody>
-            </table>
-          </div>
-        </section>
-
-        {/* Real-Time Download Analytics */}
-        <section id="analytics" className="py-12 border-t border-slate-800/80 space-y-6 scroll-mt-16">
-          <div className="space-y-1">
-            <h2 className="font-display text-2xl font-bold text-white tracking-tight">
-              Real-time analytics
-            </h2>
-            <p className="text-sm text-slate-400">
-              Live install counts and 7-day download velocity updated instantaneously.
-            </p>
-          </div>
-          <AnalyticsPanel apps={displayApps} events={events} />
-        </section>
-
-        {/* Developer Details & Contact */}
-        <section id="developer" className="py-16 border-t border-slate-800/80 space-y-10 scroll-mt-16">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
-            <div className="lg:col-span-7 bg-[#0A1220] border border-slate-800/80 rounded-2xl p-6 sm:p-8 flex flex-col sm:flex-row gap-6 items-start">
-              <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-2xl overflow-hidden border border-slate-700/70 shrink-0 bg-[#060B14]">
-                <img
-                  src={DEVELOPER_AVATAR_IMG}
-                  alt={profile.founderName}
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover"
-                />
+                  <JaidiLogo className="h-8 w-auto" />
+                </button>
               </div>
 
-              <div className="space-y-3 min-w-0 flex-1">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <h2 className="font-display text-2xl font-bold text-white">
-                      {profile.founderName}
-                    </h2>
-                    <p className="text-xs text-slate-400 flex items-center gap-1.5 mt-0.5">
-                      <span>Founder, {profile.studioName}</span>
-                      {profile.location && (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <MapPin className="w-3 h-3" />
-                          <span>{profile.location}</span>
-                        </>
-                      )}
-                    </p>
-                  </div>
-                  {isAdmin && (
-                    <button
-                      type="button"
-                      onClick={() => setDevEditOpen(true)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-700 text-slate-200 hover:bg-slate-800/60 transition-colors cursor-pointer"
-                    >
-                      <Edit3 className="w-3.5 h-3.5" />
-                      Edit
-                    </button>
-                  )}
-                </div>
-
-                <p className="text-sm text-slate-300 leading-relaxed">{profile.bio}</p>
-
-                <div className="flex flex-wrap items-center gap-4 pt-1 text-xs font-medium">
-                  {profile.githubUrl && (
-                    <a
-                      href={profile.githubUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-cyan-400 hover:text-cyan-300"
-                    >
-                      GitHub
-                      <ExternalLink className="w-3 h-3" />
-                    </a>
-                  )}
-                  {profile.websiteUrl && (
-                    <a
-                      href={profile.websiteUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-cyan-400 hover:text-cyan-300"
-                    >
-                      Website
-                      <ExternalLink className="w-3 h-3" />
-                    </a>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            <div className="lg:col-span-5 bg-[#0A1220] border border-slate-800/80 rounded-2xl p-6 sm:p-8 flex flex-col justify-between gap-6">
-              <div className="space-y-4">
-                <h3 className="font-display text-lg font-semibold text-white">
-                  Contact & Feedback
-                </h3>
-                <a
-                  href={`mailto:${profile.contactEmail}`}
-                  className="flex items-center gap-3.5 p-3.5 rounded-xl bg-[#060B14] border border-slate-800 hover:border-cyan-500/40 transition-colors group"
+              {/* Right: Theme Toggle (Sun/Moon) next to Search Icon */}
+              <div className="flex items-center justify-end gap-1.5">
+                <button
+                  type="button"
+                  onClick={toggleTheme}
+                  aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark navy mode'}
+                  title={theme === 'dark' ? 'Light mode' : 'Dark Navy mode'}
+                  className="inline-flex items-center justify-center w-10 h-10 rounded-xl text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800/70 transition-colors cursor-pointer"
                 >
-                  <div className="w-10 h-10 rounded-lg bg-cyan-950/50 border border-cyan-500/20 flex items-center justify-center text-cyan-400 shrink-0">
-                    <Mail className="w-4 h-4" />
-                  </div>
-                  <span className="text-sm text-slate-200 group-hover:text-white truncate">
-                    {profile.contactEmail}
+                  {theme === 'dark' ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setSearchOpen(true)}
+                  aria-label="Search apps"
+                  title="Search apps"
+                  className="inline-flex items-center justify-center w-10 h-10 rounded-xl text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800/70 transition-colors cursor-pointer"
+                >
+                  <Search className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+          </header>
+
+          <main className="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 pt-5 pb-14 space-y-7">
+            {/* Hero Brand Banner (Home view only): strictly JL monogram + "by Jaidi Labs" */}
+            {storeView === 'home' ? (
+              <section
+                aria-label="Jaidi Labs"
+                className="rounded-3xl bg-slate-100 dark:bg-[#0D1119] border border-slate-200 dark:border-slate-800/80 py-14 sm:py-16 px-6 flex flex-col items-center justify-center gap-4 transition-colors duration-200"
+              >
+                <JaidiLogo className="h-20 sm:h-24 w-auto" />
+                <p className="text-sm sm:text-base tracking-wide text-slate-500 dark:text-slate-400">
+                  by{' '}
+                  <span className="font-display font-semibold text-slate-900 dark:text-white">
+                    Jaidi Labs
                   </span>
-                </a>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-3">
+                </p>
+              </section>
+            ) : (
+              <div className="flex items-center gap-3 pt-1">
                 <button
                   type="button"
-                  onClick={() => setFeedbackOpen(true)}
-                  className="flex-1 px-4 py-2.5 text-sm font-semibold rounded-lg bg-cyan-400 text-slate-950 hover:bg-cyan-300 transition-colors cursor-pointer whitespace-nowrap"
+                  onClick={() => setStoreView('home')}
+                  className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white transition-colors cursor-pointer"
                 >
-                  Send feedback
+                  <ArrowLeft className="w-4 h-4" />
+                  Home
                 </button>
-                {user && (
-                  <button
-                    type="button"
-                    onClick={() => void handleSignOut()}
-                    className="inline-flex items-center gap-1.5 px-4 py-2.5 text-sm font-medium rounded-lg border border-slate-700 text-slate-300 hover:text-white hover:bg-slate-800/50 transition-colors cursor-pointer"
-                  >
-                    <LogOut className="w-4 h-4" />
-                    Sign out
-                  </button>
-                )}
               </div>
-            </div>
-          </div>
+            )}
 
-          {/* Admin-only Private Feedback Inbox */}
-          {isAdmin && (
-            <div className="bg-[#0A1220] border border-slate-800/80 rounded-2xl p-6 space-y-4">
-              <div className="flex items-center justify-between gap-4">
-                <div className="flex items-center gap-2.5">
-                  <Inbox className="w-5 h-5 text-cyan-400" />
-                  <h3 className="font-display text-lg font-semibold text-white">
-                    Feedback inbox
-                  </h3>
-                </div>
-                <span className="text-xs text-slate-400 font-mono-tabular">
-                  {feedbackList.length} messages · private to admin
-                </span>
+            {/* 2-Column App Grid Section */}
+            <section className="space-y-4">
+              <div className="flex items-center justify-between gap-3">
+                <h1 className="font-display text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-white uppercase">
+                  {storeView === 'programs' ? 'Programs' : 'LATEST APPS'}
+                </h1>
               </div>
 
-              {feedbackList.length === 0 ? (
-                <p className="text-sm text-slate-500 py-4">No user feedback messages yet.</p>
-              ) : (
-                <div className="divide-y divide-slate-800/60">
-                  {feedbackList.map((item) => (
+              {loadingApps ? (
+                <div className="grid grid-cols-2 gap-3.5 sm:gap-5">
+                  {[1, 2, 3, 4].map((idx) => (
                     <div
-                      key={item.id}
-                      className="py-4 flex flex-col sm:flex-row sm:items-start justify-between gap-4"
+                      key={idx}
+                      className="rounded-2xl bg-slate-100 dark:bg-[#0A1220] border border-slate-200 dark:border-slate-800/80 p-3.5 sm:p-4 space-y-3 animate-pulse"
                     >
-                      <div className="space-y-1 min-w-0">
-                        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
-                          <span className="font-semibold text-white text-sm">
-                            {item.senderName}
-                          </span>
-                          <span aria-hidden="true">·</span>
-                          <span>{item.senderEmail}</span>
-                          <span aria-hidden="true">·</span>
-                          <span>{item.appName}</span>
-                          <span aria-hidden="true">·</span>
-                          <span>{formatSafeDate(undefined, item.createdAt)}</span>
-                        </div>
-                        <p className="text-sm text-slate-300 leading-relaxed">{item.message}</p>
-                      </div>
-
-                      <div className="flex items-center gap-2 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => void handleToggleFeedbackStatus(item)}
-                          className={`inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
-                            item.status === 'reviewed'
-                              ? 'border-emerald-500/30 text-emerald-300 bg-emerald-950/30'
-                              : 'border-slate-700 text-slate-300 hover:bg-slate-800/60'
-                          }`}
-                        >
-                          <Check className="w-3.5 h-3.5" />
-                          {item.status === 'reviewed' ? 'Reviewed' : 'Mark reviewed'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleDeleteFeedback(item.id)}
-                          className="p-1.5 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-950/30 transition-colors cursor-pointer"
-                          aria-label="Delete message"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
+                      <div className="w-full aspect-square rounded-2xl bg-slate-200 dark:bg-slate-800/70" />
+                      <div className="h-4 w-2/3 rounded bg-slate-200 dark:bg-slate-800/70" />
+                      <div className="h-3 w-1/2 rounded bg-slate-200 dark:bg-slate-800/70" />
                     </div>
                   ))}
                 </div>
-              )}
-            </div>
-          )}
-        </section>
-      </main>
+              ) : publicApps.length === 0 ? (
+                <div className="rounded-2xl bg-slate-50 dark:bg-[#0A1220] border border-dashed border-slate-300 dark:border-slate-800 px-6 py-16 text-center space-y-2">
+                  <p className="font-display text-base font-semibold text-slate-900 dark:text-white">
+                    No apps published yet. Check back soon!
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-3.5 sm:gap-5">
+                  {publicApps.map((app) => (
+                    <button
+                      key={app.id}
+                      type="button"
+                      onClick={() => setSelectedAppId(app.id)}
+                      className="group text-left rounded-2xl bg-slate-50 hover:bg-slate-100/90 dark:bg-[#0A1220] dark:hover:bg-[#0F192B] border border-slate-200 dark:border-slate-800/80 hover:border-cyan-500/50 p-3 sm:p-4 flex flex-col gap-3 transition-all duration-200 cursor-pointer"
+                    >
+                      <div className="w-full overflow-hidden rounded-2xl transition-transform duration-200 group-hover:scale-[1.015]">
+                        <AppIconTile
+                          iconKey={app.iconKey}
+                          iconUrl={app.iconUrl}
+                          alt={`${app.name} icon`}
+                          size="full"
+                        />
+                      </div>
 
-      {/* Clean Brand Footer mirroring reference identity */}
-      <footer className="border-t border-slate-800/80 bg-[#050911]">
-        <div className="max-w-6xl mx-auto px-6 py-12 flex flex-col items-center text-center space-y-5">
-          <div className="flex flex-col items-center gap-2.5">
-            <JaidiLogo framed size="md" />
-            <p className="text-sm text-slate-400">
-              by <span className="font-display font-semibold text-white">Jaidi Labs</span>
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center justify-center gap-6 text-xs text-slate-500">
-            <a href="#apps" className="hover:text-slate-300 transition-colors">
-              Apps
-            </a>
-            <a href="#releases" className="hover:text-slate-300 transition-colors">
-              Releases
-            </a>
-            <a href="#analytics" className="hover:text-slate-300 transition-colors">
-              Analytics
-            </a>
-            <a href="#developer" className="hover:text-slate-300 transition-colors">
-              Developer
-            </a>
-            <span>© {new Date().getFullYear()} JAIDI LABS</span>
-          </div>
-        </div>
-      </footer>
+                      <div className="min-w-0 space-y-0.5 px-0.5">
+                        <h2 className="font-display text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate group-hover:text-cyan-700 dark:group-hover:text-cyan-300 transition-colors">
+                          {app.name}
+                        </h2>
+                        <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                          Jaidi Labs · {app.category}
+                        </p>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </section>
+          </main>
+
+          {/* Clean Footer — no social icons, no login/admin links */}
+          <footer className="border-t border-slate-200 dark:border-slate-800/80 bg-slate-50 dark:bg-[#050911] transition-colors duration-200">
+            <div className="max-w-4xl mx-auto px-4 sm:px-6 py-8 flex flex-col items-center text-center gap-3">
+              <div className="flex flex-wrap items-center justify-center gap-5 text-xs text-slate-500 dark:text-slate-400">
+                <button
+                  type="button"
+                  onClick={() => setInfoPage('faq')}
+                  className="hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
+                >
+                  FAQ
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInfoPage('dmca')}
+                  className="hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
+                >
+                  DMCA Policy
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInfoPage('privacy')}
+                  className="hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
+                >
+                  Privacy Policy
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInfoPage('feedback')}
+                  className="hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
+                >
+                  Feedback
+                </button>
+              </div>
+              <p className="text-xs text-slate-400 dark:text-slate-500">
+                © {new Date().getFullYear()} Jaidi Labs
+              </p>
+            </div>
+          </footer>
+        </>
+      )}
+
+      {/* Slide-Out Navigation Drawer */}
+      <NavDrawer
+        open={drawerOpen}
+        activeView={storeView}
+        onClose={() => setDrawerOpen(false)}
+        onSelectHome={() => {
+          setStoreView('home');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+        onSelectPrograms={() => {
+          setStoreView('programs');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+        onOpenInfo={(page) => setInfoPage(page)}
+      />
+
+      {/* Search Bar Overlay */}
+      <SearchOverlay
+        open={searchOpen}
+        query={searchQuery}
+        apps={publicApps}
+        onQueryChange={setSearchQuery}
+        onSelectApp={(id) => setSelectedAppId(id)}
+        onClose={() => setSearchOpen(false)}
+      />
+
+      {/* Info & Feedback Modal */}
+      <InfoModal
+        page={infoPage}
+        contactEmail={profile.contactEmail}
+        onClose={() => setInfoPage(null)}
+        onFeedbackSent={() => showToast('Feedback sent')}
+      />
+
+      {/* Public App Submission Modal (kept wired if needed by admin or future flow) */}
+      <SubmitAppModal
+        open={submitModalOpen}
+        onClose={() => setSubmitModalOpen(false)}
+        onSubmitted={(appName) => showToast(`${appName} submitted for review`)}
+      />
 
       {/* App Detail Slide-Over Drawer */}
       <AppDetailDrawer
@@ -1069,7 +729,7 @@ export default function App() {
         onDeleted={(name) => showToast(`Deleted ${name}`)}
       />
 
-      {/* Upload / Edit / Publish Release Modal */}
+      {/* Admin Add / Edit / Publish Release Modal */}
       {user && isAdmin && (
         <UploadApkModal
           open={uploadModalOpen}
@@ -1081,28 +741,22 @@ export default function App() {
         />
       )}
 
-      {/* Developer Profile Edit Modal */}
-      {isAdmin && (
+      {/* Admin Site Settings Modal */}
+      {user && isAdmin && (
         <DeveloperModal
-          open={devEditOpen}
+          open={siteSettingsOpen}
           profile={profile}
-          onClose={() => setDevEditOpen(false)}
+          onClose={() => setSiteSettingsOpen(false)}
           onSaved={(msg) => showToast(msg)}
         />
       )}
 
-      {/* Public Contact & Feedback Modal */}
-      <FeedbackModal
-        open={feedbackOpen}
-        apps={displayApps}
-        onClose={() => setFeedbackOpen(false)}
-      />
-
-      {/* Subtle Action Toast */}
+      {/* Toast Notification */}
       {toast && (
         <div
           role="status"
-          className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-lg bg-[#0F1A2D] border border-cyan-500/40 text-sm text-white shadow-xl"
+          aria-live="polite"
+          className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl bg-white dark:bg-[#0A1220] border border-cyan-500/40 text-sm text-slate-900 dark:text-white shadow-xl"
         >
           {toast}
         </div>

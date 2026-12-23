@@ -61,15 +61,19 @@
         },
         "category": {
           "type": "string",
-          "enum": ["Media", "Audio", "Utility", "Productivity", "Tools"]
+          "enum": ["Media", "Audio", "Utility", "Productivity", "Tools", "Games"]
         },
         "iconKey": {
           "type": "string",
           "enum": ["gallery", "music", "shield", "terminal", "camera", "layers", "sparkles", "zap"]
         },
+        "iconUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
         "previewImage": {
           "type": "string",
-          "maxLength": 400
+          "maxLength": 500
         },
         "latestVersion": {
           "type": "string",
@@ -313,6 +317,70 @@
       },
       "required": ["senderName", "senderEmail", "appName", "message", "status", "createdAt"]
     },
+    "AppSubmission": {
+      "title": "AppSubmission",
+      "description": "Publicly submitted Android APK waiting for admin review before appearing on the storefront.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "packageName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "minAndroid": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "category": {
+          "type": "string",
+          "enum": ["Media", "Audio", "Utility", "Productivity", "Tools", "Games"]
+        },
+        "description": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 1500
+        },
+        "iconUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "downloadUrl": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 500,
+          "pattern": "^https://.*"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "name",
+        "packageName",
+        "version",
+        "minAndroid",
+        "category",
+        "description",
+        "iconUrl",
+        "downloadUrl",
+        "status",
+        "createdAt"
+      ]
+    },
     "DeveloperProfile": {
       "title": "DeveloperProfile",
       "description": "Public developer studio details shown on the JAIDI LABS dashboard.",
@@ -393,6 +461,10 @@
     "/feedback/{feedbackId}": {
       "schema": { "$ref": "#/entities/FeedbackMessage" },
       "description": "Contact and feedback submissions (PII protected, admin read only)."
+    },
+    "/appSubmissions/{submissionId}": {
+      "schema": { "$ref": "#/entities/AppSubmission" },
+      "description": "Pending review queue of user-submitted Android apps (admin read/manage only)."
     },
     "/developerProfile/{profileId}": {
       "schema": { "$ref": "#/entities/DeveloperProfile" },

@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { Loader2, X } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '../firebase';
-import type { DeveloperProfile } from '../types';
+import { CONSTRAINTS, type DeveloperProfile } from '../types';
 
 interface DeveloperModalProps {
   open: boolean;
@@ -13,26 +13,16 @@ interface DeveloperModalProps {
 
 export function DeveloperModal({ open, profile, onClose, onSaved }: DeveloperModalProps) {
   const [studioName, setStudioName] = useState(profile.studioName);
-  const [founderName, setFounderName] = useState(profile.founderName);
   const [tagline, setTagline] = useState(profile.tagline);
-  const [bio, setBio] = useState(profile.bio);
   const [contactEmail, setContactEmail] = useState(profile.contactEmail);
-  const [location, setLocation] = useState(profile.location);
-  const [githubUrl, setGithubUrl] = useState(profile.githubUrl);
-  const [websiteUrl, setWebsiteUrl] = useState(profile.websiteUrl);
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
   useEffect(() => {
     if (!open) return;
     setStudioName(profile.studioName);
-    setFounderName(profile.founderName);
     setTagline(profile.tagline);
-    setBio(profile.bio);
     setContactEmail(profile.contactEmail);
-    setLocation(profile.location);
-    setGithubUrl(profile.githubUrl);
-    setWebsiteUrl(profile.websiteUrl);
     setErrorMsg('');
   }, [open, profile]);
 
@@ -42,29 +32,37 @@ export function DeveloperModal({ open, profile, onClose, onSaved }: DeveloperMod
     e.preventDefault();
     setErrorMsg('');
 
-    if (githubUrl.trim() && !githubUrl.trim().startsWith('https://')) {
-      setErrorMsg('GitHub URL must start with https://');
+    const cleanTitle = studioName.trim();
+    const cleanTagline = tagline.trim();
+    const cleanEmail = contactEmail.trim();
+
+    if (cleanTitle.length < CONSTRAINTS.STUDIO_NAME_MIN) {
+      setErrorMsg('Hero title must be at least 2 characters.');
       return;
     }
-    if (websiteUrl.trim() && !websiteUrl.trim().startsWith('https://')) {
-      setErrorMsg('Website URL must start with https://');
+    if (cleanTagline.length < CONSTRAINTS.SITE_TAGLINE_MIN) {
+      setErrorMsg('Tagline must be at least 4 characters.');
+      return;
+    }
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      setErrorMsg('Please enter a valid contact email address.');
       return;
     }
 
     setSaving(true);
     try {
       await setDoc(doc(db, 'developerProfile', 'main'), {
-        studioName: studioName.trim().slice(0, 60),
-        founderName: founderName.trim().slice(0, 80),
-        tagline: tagline.trim().slice(0, 160),
-        bio: bio.trim().slice(0, 1000),
-        contactEmail: contactEmail.trim().slice(0, 120),
-        location: location.trim().slice(0, 80),
-        githubUrl: githubUrl.trim().slice(0, 240),
-        websiteUrl: websiteUrl.trim().slice(0, 240),
+        studioName: cleanTitle.slice(0, CONSTRAINTS.STUDIO_NAME_MAX),
+        founderName: (profile.founderName || cleanTitle).slice(0, 80),
+        tagline: cleanTagline.slice(0, CONSTRAINTS.SITE_TAGLINE_MAX),
+        bio: (profile.bio || 'Official Android app storefront.').slice(0, 1000),
+        contactEmail: cleanEmail.slice(0, CONSTRAINTS.EMAIL_MAX),
+        location: (profile.location || '').slice(0, 80),
+        githubUrl: (profile.githubUrl || '').slice(0, 240),
+        websiteUrl: (profile.websiteUrl || '').slice(0, 240),
         updatedAt: serverTimestamp(),
       });
-      onSaved('Developer profile updated');
+      onSaved('Site settings saved');
       onClose();
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, 'developerProfile/main');
@@ -78,11 +76,11 @@ export function DeveloperModal({ open, profile, onClose, onSaved }: DeveloperMod
       className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
       role="dialog"
       aria-modal="true"
-      aria-label="Edit developer profile"
+      aria-label="Edit site settings"
     >
-      <div className="bg-[#0A1220] border border-slate-800 rounded-xl w-full max-w-lg overflow-hidden shadow-2xl">
+      <div className="bg-[#0A1220] border border-slate-800 rounded-2xl w-full max-w-lg overflow-hidden shadow-2xl">
         <div className="flex items-center justify-between px-6 py-4 border-b border-slate-800/80">
-          <h2 className="font-display text-lg font-semibold text-white">Edit developer profile</h2>
+          <h2 className="font-display text-lg font-semibold text-white">Site settings</h2>
           <button
             type="button"
             onClick={onClose}
@@ -100,102 +98,40 @@ export function DeveloperModal({ open, profile, onClose, onSaved }: DeveloperMod
             </div>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-medium text-slate-400 mb-1.5">Studio name</label>
-              <input
-                required
-                type="text"
-                maxLength={60}
-                value={studioName}
-                onChange={(e) => setStudioName(e.target.value)}
-                className="w-full px-3 py-2 text-sm bg-[#060B14] border border-slate-800 rounded-lg text-white focus:outline-none focus:border-cyan-500"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-400 mb-1.5">Developer name</label>
-              <input
-                required
-                type="text"
-                maxLength={80}
-                value={founderName}
-                onChange={(e) => setFounderName(e.target.value)}
-                className="w-full px-3 py-2 text-sm bg-[#060B14] border border-slate-800 rounded-lg text-white focus:outline-none focus:border-cyan-500"
-              />
-            </div>
-          </div>
-
           <div>
-            <label className="block text-xs font-medium text-slate-400 mb-1.5">Tagline</label>
+            <label className="block text-xs font-medium text-slate-400 mb-1.5">Hero title</label>
             <input
               required
               type="text"
-              maxLength={160}
-              value={tagline}
-              onChange={(e) => setTagline(e.target.value)}
+              maxLength={CONSTRAINTS.STUDIO_NAME_MAX}
+              value={studioName}
+              onChange={(e) => setStudioName(e.target.value)}
               className="w-full px-3 py-2 text-sm bg-[#060B14] border border-slate-800 rounded-lg text-white focus:outline-none focus:border-cyan-500"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-400 mb-1.5">Biography</label>
+            <label className="block text-xs font-medium text-slate-400 mb-1.5">Tagline</label>
             <textarea
               required
-              rows={3}
-              maxLength={1000}
-              value={bio}
-              onChange={(e) => setBio(e.target.value)}
+              rows={2}
+              maxLength={CONSTRAINTS.SITE_TAGLINE_MAX}
+              value={tagline}
+              onChange={(e) => setTagline(e.target.value)}
               className="w-full px-3 py-2 text-sm bg-[#060B14] border border-slate-800 rounded-lg text-white focus:outline-none focus:border-cyan-500 resize-none"
             />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-medium text-slate-400 mb-1.5">Contact email</label>
-              <input
-                required
-                type="email"
-                maxLength={120}
-                value={contactEmail}
-                onChange={(e) => setContactEmail(e.target.value)}
-                className="w-full px-3 py-2 text-sm bg-[#060B14] border border-slate-800 rounded-lg text-white focus:outline-none focus:border-cyan-500"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-400 mb-1.5">Location</label>
-              <input
-                type="text"
-                maxLength={80}
-                value={location}
-                onChange={(e) => setLocation(e.target.value)}
-                className="w-full px-3 py-2 text-sm bg-[#060B14] border border-slate-800 rounded-lg text-white focus:outline-none focus:border-cyan-500"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-medium text-slate-400 mb-1.5">GitHub (optional)</label>
-              <input
-                type="url"
-                maxLength={240}
-                value={githubUrl}
-                onChange={(e) => setGithubUrl(e.target.value)}
-                placeholder="https://github.com/..."
-                className="w-full px-3 py-2 text-sm bg-[#060B14] border border-slate-800 rounded-lg text-white placeholder:text-slate-600 focus:outline-none focus:border-cyan-500"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-400 mb-1.5">Website (optional)</label>
-              <input
-                type="url"
-                maxLength={240}
-                value={websiteUrl}
-                onChange={(e) => setWebsiteUrl(e.target.value)}
-                placeholder="https://..."
-                className="w-full px-3 py-2 text-sm bg-[#060B14] border border-slate-800 rounded-lg text-white placeholder:text-slate-600 focus:outline-none focus:border-cyan-500"
-              />
-            </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-400 mb-1.5">Contact email</label>
+            <input
+              required
+              type="email"
+              maxLength={CONSTRAINTS.EMAIL_MAX}
+              value={contactEmail}
+              onChange={(e) => setContactEmail(e.target.value)}
+              className="w-full px-3 py-2 text-sm bg-[#060B14] border border-slate-800 rounded-lg text-white focus:outline-none focus:border-cyan-500"
+            />
           </div>
 
           <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-800/80">
@@ -212,7 +148,7 @@ export function DeveloperModal({ open, profile, onClose, onSaved }: DeveloperMod
               className="inline-flex items-center gap-2 px-5 py-2 text-sm font-semibold rounded-lg bg-cyan-400 text-slate-950 hover:bg-cyan-300 disabled:opacity-50 transition-colors cursor-pointer"
             >
               {saving && <Loader2 className="w-4 h-4 animate-spin" />}
-              Save profile
+              Save settings
             </button>
           </div>
         </form>
