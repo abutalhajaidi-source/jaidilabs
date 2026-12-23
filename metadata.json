@@ -1,0 +1,6 @@
+{
+  "name": "JAIDI LABS",
+  "description": "Official Android app distribution dashboard for JAIDI LABS to securely download APKs, inspect release notes, view real-time download statistics, and manage app releases.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

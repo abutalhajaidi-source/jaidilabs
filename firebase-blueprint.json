@@ -1,0 +1,402 @@
+{
+  "entities": {
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Trusted administrator record granting write access to JAIDI LABS catalog and feedback inbox.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "enum": ["owner", "admin"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "role", "createdAt"]
+    },
+    "AppEntry": {
+      "title": "AppEntry",
+      "description": "Published or beta Android application distributed through JAIDI LABS.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "slug": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60,
+          "pattern": "^[a-z0-9-]+$"
+        },
+        "packageName": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 100,
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*)+$"
+        },
+        "tagline": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 120
+        },
+        "description": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 1500
+        },
+        "category": {
+          "type": "string",
+          "enum": ["Media", "Audio", "Utility", "Productivity", "Tools"]
+        },
+        "iconKey": {
+          "type": "string",
+          "enum": ["gallery", "music", "shield", "terminal", "camera", "layers", "sparkles", "zap"]
+        },
+        "previewImage": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "latestVersion": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "latestVersionCode": {
+          "type": "number"
+        },
+        "minAndroid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "apkSizeBytes": {
+          "type": "number"
+        },
+        "sha256": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^([a-fA-F0-9]{64})?$"
+        },
+        "downloadUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "apkFileName": {
+          "type": "string",
+          "maxLength": 180
+        },
+        "sourceType": {
+          "type": "string",
+          "enum": ["uploaded", "external", "pending"]
+        },
+        "downloadCount": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["published", "beta", "draft"]
+        },
+        "featured": {
+          "type": "boolean"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "name",
+        "slug",
+        "packageName",
+        "tagline",
+        "description",
+        "category",
+        "iconKey",
+        "previewImage",
+        "latestVersion",
+        "latestVersionCode",
+        "minAndroid",
+        "apkSizeBytes",
+        "sha256",
+        "downloadUrl",
+        "apkFileName",
+        "sourceType",
+        "downloadCount",
+        "status",
+        "featured",
+        "ownerId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AppRelease": {
+      "title": "AppRelease",
+      "description": "Immutable versioned release note and APK artifact record under an application.",
+      "type": "object",
+      "properties": {
+        "appId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "versionCode": {
+          "type": "number"
+        },
+        "channel": {
+          "type": "string",
+          "enum": ["stable", "beta", "alpha"]
+        },
+        "releaseDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "notes": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 2000
+        },
+        "highlights": {
+          "type": "array"
+        },
+        "apkSizeBytes": {
+          "type": "number"
+        },
+        "sha256": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^([a-fA-F0-9]{64})?$"
+        },
+        "downloadUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "apkFileName": {
+          "type": "string",
+          "maxLength": 180
+        },
+        "minAndroid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "downloadCount": {
+          "type": "number"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "appId",
+        "version",
+        "versionCode",
+        "channel",
+        "releaseDate",
+        "notes",
+        "highlights",
+        "apkSizeBytes",
+        "sha256",
+        "downloadUrl",
+        "apkFileName",
+        "minAndroid",
+        "downloadCount",
+        "ownerId",
+        "createdAt"
+      ]
+    },
+    "DownloadEvent": {
+      "title": "DownloadEvent",
+      "description": "Lightweight telemetry event logged when a user downloads an APK release.",
+      "type": "object",
+      "properties": {
+        "appId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "appName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "dayKey": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["appId", "appName", "version", "dayKey", "createdAt"]
+    },
+    "FeedbackMessage": {
+      "title": "FeedbackMessage",
+      "description": "User contact or bug-report submission containing PII restricted strictly to admins.",
+      "type": "object",
+      "properties": {
+        "senderName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "senderEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 120
+        },
+        "appName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "message": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 1500
+        },
+        "status": {
+          "type": "string",
+          "enum": ["new", "reviewed"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["senderName", "senderEmail", "appName", "message", "status", "createdAt"]
+    },
+    "DeveloperProfile": {
+      "title": "DeveloperProfile",
+      "description": "Public developer studio details shown on the JAIDI LABS dashboard.",
+      "type": "object",
+      "properties": {
+        "studioName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "founderName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "tagline": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 160
+        },
+        "bio": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 1000
+        },
+        "contactEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 120
+        },
+        "githubUrl": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "websiteUrl": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "location": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "studioName",
+        "founderName",
+        "tagline",
+        "bio",
+        "contactEmail",
+        "githubUrl",
+        "websiteUrl",
+        "location",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Trusted administrator identities checked by isAdmin()."
+    },
+    "/apps/{appId}": {
+      "schema": { "$ref": "#/entities/AppEntry" },
+      "description": "Catalog of Android applications with live download counters."
+    },
+    "/apps/{appId}/releases/{releaseId}": {
+      "schema": { "$ref": "#/entities/AppRelease" },
+      "description": "Versioned release notes and APK artifact metadata for each app."
+    },
+    "/downloadEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/DownloadEvent" },
+      "description": "Real-time download log events driving trend charts."
+    },
+    "/feedback/{feedbackId}": {
+      "schema": { "$ref": "#/entities/FeedbackMessage" },
+      "description": "Contact and feedback submissions (PII protected, admin read only)."
+    },
+    "/developerProfile/{profileId}": {
+      "schema": { "$ref": "#/entities/DeveloperProfile" },
+      "description": "Public developer and studio metadata."
+    }
+  }
+}
