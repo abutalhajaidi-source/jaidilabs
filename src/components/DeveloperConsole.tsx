@@ -212,16 +212,7 @@ export function DeveloperConsole({
                 {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
               </button>
             )}
-            {isAdmin && user ? (
-              <button
-                type="button"
-                onClick={onOpenNewApp}
-                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg bg-cyan-500 dark:bg-cyan-400 text-white dark:text-slate-950 hover:bg-cyan-600 dark:hover:bg-cyan-300 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                Add new app
-              </button>
-            ) : (
+            {(!isAdmin || !user) && (
               <button
                 type="button"
                 onClick={onNavigatePublic}
@@ -382,19 +373,9 @@ export function DeveloperConsole({
 
             {activeTab === 'apps' && (
               <section className="space-y-4">
-                <div className="flex items-center justify-between gap-4">
-                  <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-white">
-                    Manage catalog
-                  </h2>
-                  <button
-                    type="button"
-                    onClick={onOpenNewApp}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-cyan-500 dark:bg-cyan-400 text-white dark:text-slate-950 hover:bg-cyan-600 dark:hover:bg-cyan-300 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    Add / Publish App
-                  </button>
-                </div>
+                <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-white">
+                  Manage catalog
+                </h2>
 
                 {apps.length === 0 ? (
                   <div className="rounded-2xl bg-slate-50 dark:bg-[#0A1220] border border-dashed border-slate-300 dark:border-slate-800 px-6 py-14 text-center space-y-4">
@@ -402,8 +383,7 @@ export function DeveloperConsole({
                       No apps published yet
                     </p>
                     <p className="text-sm text-slate-500 dark:text-slate-400 max-w-md mx-auto">
-                      Click Add / Publish App to add your first Android APK to the public
-                      storefront.
+                      Click Add first app to add your first Android APK to the public storefront.
                     </p>
                     <button
                       type="button"
@@ -415,6 +395,7 @@ export function DeveloperConsole({
                     </button>
                   </div>
                 ) : (
+                  <>
                   <div className="overflow-x-auto border border-slate-200 dark:border-slate-800/80 rounded-xl bg-white dark:bg-[#0A1220]">
                     <table className="w-full text-left border-collapse min-w-[680px]">
                       <thead>
@@ -514,6 +495,18 @@ export function DeveloperConsole({
                       </tbody>
                     </table>
                   </div>
+
+                  <div className="pt-1 flex justify-end">
+                    <button
+                      type="button"
+                      onClick={onOpenNewApp}
+                      className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold rounded-lg bg-cyan-500 dark:bg-cyan-400 text-white dark:text-slate-950 hover:bg-cyan-600 dark:hover:bg-cyan-300 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      <Plus className="w-4 h-4" />
+                      Add App
+                    </button>
+                  </div>
+                </>
                 )}
               </section>
             )}
